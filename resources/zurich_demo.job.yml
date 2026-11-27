@@ -1,0 +1,11 @@
+resources:
+  jobs:
+    zurich_demo_run_all:
+      name: zurich_demo_run_all
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+      tasks:
+        - task_key: run_all
+          notebook_task:
+            notebook_path: ../src/00_Setup/00_Run_All/00_Run_All.py
