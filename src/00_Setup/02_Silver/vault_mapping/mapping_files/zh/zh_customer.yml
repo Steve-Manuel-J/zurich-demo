@@ -1,0 +1,142 @@
+# Mapping file: zurich_demo.bronze.zh_customer -> zurich_demo.silver_vault (Zurich Party demo)
+# Format: data-vault skill references/registry-and-mapping-format.md (provisional). Extensions: parent_key, dedupe_in_stage, tracked_keys, filter, decisions, v0_table/v1_view.
+# Hub and link names match hub_registry.yml and link_registry.yml (approved 2026-11-27); build only what is listed here.
+source:
+  table: zurich_demo.bronze.zh_customer
+  source_system: ZH.ZHorizon
+  feed_type: snapshot
+  feed_type_evidence: single batch (1,000 records, 1.00 records per key); assumed full Excel extract
+  batch_identifier: _source_file
+  unique_key: [ZH_CUST_ID]
+  profiling_report: vault_mapping/profile_reports/bronze/zh_customer.md
+technical:
+  tenant_code: ZUK
+  record_source: _source_file
+  load_timestamp: _ingested_at
+  applied_date: to_date(regexp_extract(_source_file, '/(\\d{4}-\\d{2}-\\d{2})/', 1))
+  source_update_ts: LAST_UPD_TS
+  subsequence: row_number() over (partition by <parent hash key>, _source_file order by LAST_UPD_TS, <hashdiff>) - total order, ties checked live
+  target_schema: zurich_demo.silver_vault
+hubs:
+- name: hub_party_source
+  columns: [GW_ACCOUNT_NO]
+  bkcc: GW_ACCOUNT
+- name: hub_party_source
+  columns: [GW_PRODUCER_CODE]
+  bkcc: GW_PRODUCER
+- name: hub_party_source
+  columns: [ZH_CUST_ID]
+  bkcc: ZH
+- name: hub_party_source
+  columns: [PARENT_ZH_ID]
+  bkcc: ZH
+- name: hub_party_source
+  columns: [EMPLOYER_ZH_ID]
+  bkcc: ZH
+- name: hub_party_source
+  columns: [FIRST_CLIENT_ID]
+  bkcc: FIRST
+- name: hub_party_source
+  columns: [SAP_BP_ID]
+  bkcc: SAP
+links:
+- name: lnk_zh_parent
+  columns: [ZH_CUST_ID, PARENT_ZH_ID]
+  filter: PARENT_ZH_ID IS NOT NULL
+- name: lnk_zh_employer
+  columns: [ZH_CUST_ID, EMPLOYER_ZH_ID]
+  filter: EMPLOYER_ZH_ID IS NOT NULL
+- name: lnk_zh_gw_account
+  columns: [ZH_CUST_ID, GW_ACCOUNT_NO]
+  filter: GW_ACCOUNT_NO IS NOT NULL
+- name: lnk_zh_producer
+  columns: [ZH_CUST_ID, GW_PRODUCER_CODE]
+  filter: GW_PRODUCER_CODE IS NOT NULL
+- name: lnk_zh_first_client
+  columns: [ZH_CUST_ID, FIRST_CLIENT_ID]
+  filter: FIRST_CLIENT_ID IS NOT NULL
+- name: lnk_zh_sap_bp
+  columns: [ZH_CUST_ID, SAP_BP_ID]
+  filter: SAP_BP_ID IS NOT NULL
+satellites:
+- name: sat_zh_customer
+  type: standard
+  parent: hub_party_source
+  parent_key: {column: ZH_CUST_ID, bkcc: ZH}
+  hashdiff: DV_HASHDIFF__SAT_ZH_CUSTOMER
+  payload: [RECORD_TYPE, CUST_ROLE, STATUS, LEGAL_NAME, TRADING_NAME, COMPANY_REG_NO, FCA_FRN, SIC_CODE, SEGMENT, ADDR_LINE1, TOWN, POSTCODE, COUNTRY, GROUP_NAME, JOB_TITLE, SOURCE_OF_RECORD, CREATED_TS]
+  pii: false
+  v0_table: sat_zh_customer_v0
+  v1_view: sat_zh_customer_v1
+- name: sat_zh_customer_pii
+  type: standard
+  parent: hub_party_source
+  parent_key: {column: ZH_CUST_ID, bkcc: ZH}
+  hashdiff: DV_HASHDIFF__SAT_ZH_CUSTOMER_PII
+  payload: [FIRST_NAME, LAST_NAME, EMAIL, PHONE]
+  pii: true
+  v0_table: sat_zh_customer_pii_v0
+  v1_view: sat_zh_customer_pii_v1
+- name: esat_lnk_zh_parent
+  type: effectivity
+  parent: lnk_zh_parent
+  driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__CHILD]
+  v0_table: esat_lnk_zh_parent_v0
+  v1_view: esat_lnk_zh_parent_v1
+- name: esat_lnk_zh_employer
+  type: effectivity
+  parent: lnk_zh_employer
+  driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__PERSON]
+  v0_table: esat_lnk_zh_employer_v0
+  v1_view: esat_lnk_zh_employer_v1
+- name: esat_lnk_zh_gw_account
+  type: effectivity
+  parent: lnk_zh_gw_account
+  driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+  v0_table: esat_lnk_zh_gw_account_v0
+  v1_view: esat_lnk_zh_gw_account_v1
+- name: esat_lnk_zh_producer
+  type: effectivity
+  parent: lnk_zh_producer
+  driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+  v0_table: esat_lnk_zh_producer_v0
+  v1_view: esat_lnk_zh_producer_v1
+- name: esat_lnk_zh_first_client
+  type: effectivity
+  parent: lnk_zh_first_client
+  driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+  v0_table: esat_lnk_zh_first_client_v0
+  v1_view: esat_lnk_zh_first_client_v1
+- name: esat_lnk_zh_sap_bp
+  type: effectivity
+  parent: lnk_zh_sap_bp
+  driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+  v0_table: esat_lnk_zh_sap_bp_v0
+  v1_view: esat_lnk_zh_sap_bp_v1
+- name: rts_zh_customer_hub_party_source
+  type: record_tracking
+  parent: hub_party_source
+  tracked_keys:
+  - {column: GW_ACCOUNT_NO, bkcc: GW_ACCOUNT}
+  - {column: GW_PRODUCER_CODE, bkcc: GW_PRODUCER}
+  - {column: ZH_CUST_ID, bkcc: ZH}
+  - {column: PARENT_ZH_ID, bkcc: ZH}
+  - {column: EMPLOYER_ZH_ID, bkcc: ZH}
+  - {column: FIRST_CLIENT_ID, bkcc: FIRST}
+  - {column: SAP_BP_ID, bkcc: SAP}
+  v0_table: rts_zh_customer_hub_party_source_v0
+unmapped_columns: []
+excluded_columns:
+  _ingested_at: DV_LOAD_TIMESTAMP
+  _source_file: DV_RECORD_SOURCE; DV_APPLIED_DATE from the date folder; batch identifier
+  LAST_UPD_TS: source update timestamp (orders DV_SUBSEQUENCE; not hashed)
+decisions:
+  tenant_code: ZUK; provisional naming patterns as in the data-vault skill (open point 5, user confirmed 2026-11-27)
+  target_schema: zurich_demo.silver_vault, side by side with current Silver (open point 4, user confirmed 2026-11-27)
+  term_number: gw_billing.TermNumber is in the sat_gw_invoice payload; lnk_invoice is out of scope (open point 3, user confirmed 2026-11-27)
+  producer_codes: hub_party_source keeps all 56 GW_PRODUCER codes (54 PolicyCenter + PRD-5563, PRD-1943 from Z Horizon); reconciled to the 53 in silver.party_xref (which also lacks PRD-0001) in the Business
+    Vault (open point 1, user confirmed 2026-11-27)
+  driving_keys: first FK of each link (open point 6, user confirmed 2026-11-27)
+  record_tracking: one rts_<table>_<hub> per Bronze table and hub it feeds (user approved 2026-11-27)
+  out_of_scope_links: lnk_policy_renewal, lnk_invoice, lnk_claim kept out of scope, impact accepted (user decision 2026-11-27)
+status: proposed

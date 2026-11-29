@@ -1,0 +1,93 @@
+# Zurich Party demo - simple Data Vault (Level 1)
+# Design for the 6-table starter vault. Notebooks 01-04 in this folder build exactly this and nothing else.
+# Status: approved by Swetha K on 2026-11-28 ("start building").
+# Full design (all sources, effectivity, Business Vault) stays in ../vault_mapping/ for later levels.
+
+project: zurich_party_demo
+level: 1
+catalog: zurich_demo            # comes from 00_Setup_Config widget `catalog`
+vault_schema: silver_vault
+tenant_code: ZUK
+
+rules:
+  bk_treatment: "upper(trim(regexp_replace(cast(<col> AS STRING), '\\s+', ' ')))"
+  hub_hashkey: "md5(concat_ws('||', 'ZUK', <DV_BKCC>, <clean bk>))"
+  link_hashkey: "md5(concat_ws('||', 'ZUK', <BKCC 1>, <clean bk 1>, <BKCC 2>, <clean bk 2>))"
+  hashdiff: "md5(concat_ws('||', coalesce(cast(<col> AS STRING), '^^') ... in the order listed))"
+  DV_LOAD_TIMESTAMP: _ingested_at
+  DV_APPLIED_DATE: "date in the _source_file path"
+  DV_RECORD_SOURCE: _source_file
+  loads: insert-only, safe to re-run (second run adds 0 rows)
+  row_counts: >-
+    Not stored anywhere. 03_Vault_Tests calculates the expected rows from Bronze on every run
+    (hubs/links = distinct cleaned keys; satellites = one current row per key).
+
+sources:
+  bronze.zh_customer: {feed: snapshot, unique_key: ZH_CUST_ID, update_ts: LAST_UPD_TS}
+  bronze.gw_policy:   {feed: snapshot, unique_key: PolicyPeriodID, update_ts: UpdateTime}
+
+stage_views:   # bronze + fingerprints, no business rules
+  stg_zh_customer: bronze.zh_customer
+  stg_gw_policy:   bronze.gw_policy
+
+hubs:
+  hub_party_source:
+    hashkey: DV_HASHKEY__HUB_PARTY_SOURCE
+    business_key: source_key
+    bkcc:
+      ZH:         [zh_customer.ZH_CUST_ID]
+      GW_ACCOUNT: [gw_policy.AccountNumber, zh_customer.GW_ACCOUNT_NO]
+  hub_policy_period:
+    hashkey: DV_HASHKEY__HUB_POLICY_PERIOD
+    business_key: policy_period_id
+    bkcc: {GW: [gw_policy.PolicyPeriodID]}
+
+links:
+  lnk_zh_gw_account:
+    hashkey: DV_HASHKEY__LNK_ZH_GW_ACCOUNT
+    hubs:   # order used in the hash
+      - {column: DV_HASHKEY__HUB_PARTY_SOURCE_ZH,         hub: hub_party_source, bkcc: ZH,         source: zh_customer.ZH_CUST_ID}
+      - {column: DV_HASHKEY__HUB_PARTY_SOURCE_GW_ACCOUNT, hub: hub_party_source, bkcc: GW_ACCOUNT, source: zh_customer.GW_ACCOUNT_NO}
+    source: bronze.zh_customer (rows with GW_ACCOUNT_NO)
+  lnk_policy_period:
+    hashkey: DV_HASHKEY__LNK_POLICY_PERIOD
+    hubs:
+      - {column: DV_HASHKEY__HUB_POLICY_PERIOD,           hub: hub_policy_period, bkcc: GW,         source: gw_policy.PolicyPeriodID}
+      - {column: DV_HASHKEY__HUB_PARTY_SOURCE_GW_ACCOUNT, hub: hub_party_source,  bkcc: GW_ACCOUNT, source: gw_policy.AccountNumber}
+    source: bronze.gw_policy
+
+satellites:   # V0 = history table, V1 = view with DV_END_DATE and IS_CURRENT
+  sat_zh_customer:
+    parent: hub_party_source (ZH)
+    hashdiff: DV_HASHDIFF__SAT_ZH_CUSTOMER
+    subsequence_order: [LAST_UPD_TS, DV_HASHDIFF__SAT_ZH_CUSTOMER]
+    payload: [RECORD_TYPE, CUST_ROLE, LEGAL_NAME, TRADING_NAME, FIRST_NAME, LAST_NAME, JOB_TITLE,
+              EMPLOYER_ZH_ID, PARENT_ZH_ID, GROUP_NAME, COMPANY_REG_NO, FCA_FRN, SIC_CODE, SEGMENT,
+              ADDR_LINE1, TOWN, POSTCODE, COUNTRY, EMAIL, PHONE, GW_PRODUCER_CODE, FIRST_CLIENT_ID,
+              SAP_BP_ID, STATUS, SOURCE_OF_RECORD, CREATED_TS]
+    stored_not_hashed: [LAST_UPD_TS]
+  sat_gw_policy_period:
+    parent: hub_policy_period
+    hashdiff: DV_HASHDIFF__SAT_GW_POLICY_PERIOD
+    subsequence_order: [UpdateTime, DV_HASHDIFF__SAT_GW_POLICY_PERIOD]
+    payload: [PolicyNumber, TermNumber, JobType, PeriodStatus, ProductCode, LineOfBusiness, PeriodStart,
+              PeriodEnd, CancellationDate, AccountName, PrimaryNamedInsured, AccountCompanyRegNo,
+              AccountPostcode, AccountCountry, SICCode, CustomerSegment, ProducerCode, ProducerName,
+              UnderwriterName, UWOffice, UWTeam, TotalPremium, TotalSumInsured, CommissionPct, Currency,
+              BasedOnPolicyPeriodID, CreateTime]
+    stored_not_hashed: [UpdateTime]
+    note: account columns live here (not in a sat_gw_account) because some accounts have different details on different policy rows (variation check, 2026-11-28)
+
+# Column check: every column of both Bronze tables is used exactly once
+#   zh_customer: ZH_CUST_ID (hub), GW_ACCOUNT_NO (link), 26 payload + LAST_UPD_TS (sat), _ingested_at/_source_file (metadata) = 31
+#   gw_policy:   PolicyPeriodID (hub), AccountNumber (hub + link), 27 payload + UpdateTime (sat), _ingested_at/_source_file (metadata) = 32
+
+left_out_on_purpose:   # in the full EDM standard, planned for later levels
+  - effectivity satellites (esat_) on every link and record-tracking satellites (rts_) for hard deletes
+  - ghost rows (0...0 / f...f); not needed: no missing keys in these two tables
+  - separate _pii satellites (names, email, phone stay in sat_zh_customer for the demo)
+  - claims, billing, producer, parent/employer, FIRST/SAP links
+  - Business Vault (party matching, survivorship), PIT tables
+
+open_points:
+  - Hub keys are stored upper-case (PolicyPeriodID pc:7106113 -> PC:7106113). Level 2 twin views must return the original value.

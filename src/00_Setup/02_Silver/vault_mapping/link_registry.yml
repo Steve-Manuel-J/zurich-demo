@@ -1,0 +1,157 @@
+# Link registry - Zurich Party demo (Raw Vault, schema zurich_demo.silver_vault)
+# Format: data-vault skill references/registry-and-mapping-format.md (provisional until EDM templates are available).
+# Format extensions (provisional): foreign_keys[].bkcc (key space of the FK BK), foreign_keys[].column, expected_rows, missing_fk_rows.
+# Link hash key = md5(concat_ws('||', DV_TENANT_CODE, <bkcc_1>, <bk_1>, <bkcc_2>, <bk_2>, ...)) in foreign_keys order, BKs after bk_treatment default;
+# a missing optional FK contributes '' to the link hash and gets the unknown sentinel repeat('0',32) in its FK column only.
+# Every link has a technical effectivity satellite esat_<link> (V0 table + V1 view) with DV_IS_DELETED; driving key = first FK (user decision 2026-11-27).
+links:
+  - name: lnk_policy_period
+    description: A PolicyCenter policy period with its policy, the account it is written for and the producer (broker), as stated by gw_policy.
+    link_type: standard
+    hash_key: DV_HASHKEY__LNK_POLICY_PERIOD
+    foreign_keys:
+      - {hub: hub_policy_period, hash_key: DV_HASHKEY__HUB_POLICY_PERIOD, bkcc: GW, column: PolicyPeriodID}
+      - {hub: hub_policy, hash_key: DV_HASHKEY__HUB_POLICY, bkcc: GW, column: PolicyNumber}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__ACCOUNT, role: account, bkcc: GW_ACCOUNT, column: AccountNumber}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__PRODUCER, role: producer, bkcc: GW_PRODUCER, column: ProducerCode}
+    driving_key: [DV_HASHKEY__HUB_POLICY_PERIOD]
+    effectivity_satellite: esat_lnk_policy_period
+    sources:
+      - table: zurich_demo.bronze.gw_policy
+        columns: [PolicyPeriodID, PolicyNumber, AccountNumber, ProducerCode]
+    expected_rows: 1000
+    missing_fk_rows: 0
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: lnk_zh_parent
+    description: A Z Horizon customer and its parent customer (corporate hierarchy), as stated by zh_customer.PARENT_ZH_ID.
+    link_type: hierarchical
+    hash_key: DV_HASHKEY__LNK_ZH_PARENT
+    foreign_keys:
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__CHILD, role: child, bkcc: ZH, column: ZH_CUST_ID}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__PARENT, role: parent, bkcc: ZH, column: PARENT_ZH_ID}
+    driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__CHILD]
+    effectivity_satellite: esat_lnk_zh_parent
+    sources:
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID, PARENT_ZH_ID]
+        filter: PARENT_ZH_ID IS NOT NULL
+    expected_rows: 91
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: lnk_zh_employer
+    description: A Z Horizon person (contact) and the organisation that employs them, as stated by zh_customer.EMPLOYER_ZH_ID.
+    link_type: hierarchical
+    hash_key: DV_HASHKEY__LNK_ZH_EMPLOYER
+    foreign_keys:
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__PERSON, role: person, bkcc: ZH, column: ZH_CUST_ID}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__EMPLOYER, role: employer, bkcc: ZH, column: EMPLOYER_ZH_ID}
+    driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__PERSON]
+    effectivity_satellite: esat_lnk_zh_employer
+    sources:
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID, EMPLOYER_ZH_ID]
+        filter: EMPLOYER_ZH_ID IS NOT NULL
+    expected_rows: 424
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: lnk_zh_gw_account
+    description: Source-stated cross-reference from a Z Horizon customer to its Guidewire account number (no business rules; party resolution is in sal_party).
+    link_type: same_as
+    hash_key: DV_HASHKEY__LNK_ZH_GW_ACCOUNT
+    foreign_keys:
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__ZH, role: zh, bkcc: ZH, column: ZH_CUST_ID}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__GW_ACCOUNT, role: gw_account, bkcc: GW_ACCOUNT, column: GW_ACCOUNT_NO}
+    driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+    effectivity_satellite: esat_lnk_zh_gw_account
+    sources:
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID, GW_ACCOUNT_NO]
+        filter: GW_ACCOUNT_NO IS NOT NULL
+    expected_rows: 264
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: lnk_zh_producer
+    description: Source-stated cross-reference from a Z Horizon broker record to its Guidewire producer code.
+    link_type: same_as
+    hash_key: DV_HASHKEY__LNK_ZH_PRODUCER
+    foreign_keys:
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__ZH, role: zh, bkcc: ZH, column: ZH_CUST_ID}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__PRODUCER, role: producer, bkcc: GW_PRODUCER, column: GW_PRODUCER_CODE}
+    driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+    effectivity_satellite: esat_lnk_zh_producer
+    sources:
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID, GW_PRODUCER_CODE]
+        filter: GW_PRODUCER_CODE IS NOT NULL
+    expected_rows: 36
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: lnk_zh_first_client
+    description: Source-stated cross-reference from a Z Horizon customer to its FIRST client id. Replaces the combined lnk_zh_alt_id of the reference (user decision 2026-11-27).
+    link_type: same_as
+    hash_key: DV_HASHKEY__LNK_ZH_FIRST_CLIENT
+    foreign_keys:
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__ZH, role: zh, bkcc: ZH, column: ZH_CUST_ID}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__FIRST, role: first_client, bkcc: FIRST, column: FIRST_CLIENT_ID}
+    driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+    effectivity_satellite: esat_lnk_zh_first_client
+    sources:
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID, FIRST_CLIENT_ID]
+        filter: FIRST_CLIENT_ID IS NOT NULL
+    expected_rows: 273
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: lnk_zh_sap_bp
+    description: Source-stated cross-reference from a Z Horizon customer to its SAP business partner id. Replaces the combined lnk_zh_alt_id of the reference (user decision 2026-11-27).
+    link_type: same_as
+    hash_key: DV_HASHKEY__LNK_ZH_SAP_BP
+    foreign_keys:
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__ZH, role: zh, bkcc: ZH, column: ZH_CUST_ID}
+      - {hub: hub_party_source, hash_key: DV_HASHKEY__HUB_PARTY_SOURCE__SAP, role: sap_bp, bkcc: SAP, column: SAP_BP_ID}
+    driving_key: [DV_HASHKEY__HUB_PARTY_SOURCE__ZH]
+    effectivity_satellite: esat_lnk_zh_sap_bp
+    sources:
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID, SAP_BP_ID]
+        filter: SAP_BP_ID IS NOT NULL
+    expected_rows: 361
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  # Proposed but kept out of scope by the user on 2026-11-27, impact accepted (no renewal link for the 380 prior-only periods in hub_policy_period;
+  # hub_invoice and hub_claim are not linked to policy or party, so Gold payer/billing/claim measures cannot come from the vault). Nothing is built for them.
+  - name: lnk_policy_renewal
+    description: A policy period and the prior period it renews (gw_policy.BasedOnPolicyPeriodID).
+    link_type: hierarchical
+    foreign_keys:
+      - {hub: hub_policy_period, role: renewal, column: PolicyPeriodID}
+      - {hub: hub_policy_period, role: prior, column: BasedOnPolicyPeriodID}
+    expected_rows: 711
+    status: out_of_scope
+  - name: lnk_invoice
+    description: An invoice with its policy, billing account and producer (gw_billing).
+    link_type: standard
+    foreign_keys:
+      - {hub: hub_invoice, column: InvoiceID}
+      - {hub: hub_policy, column: PolicyNumber}
+      - {hub: hub_party_source, role: billing_account, column: BillingAccountNumber}
+      - {hub: hub_party_source, role: producer, column: ProducerCode}
+    expected_rows: 1000
+    status: out_of_scope
+  - name: lnk_claim
+    description: A claim with its policy and insured account (gw_claim).
+    link_type: standard
+    foreign_keys:
+      - {hub: hub_claim, column: ClaimNumber}
+      - {hub: hub_policy, column: PolicyNumber}
+      - {hub: hub_party_source, role: insured_account, column: InsuredAccountNumber}
+    expected_rows: 1000
+    status: out_of_scope

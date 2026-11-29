@@ -1,0 +1,128 @@
+# Hub registry - Zurich Party demo (Raw Vault, schema zurich_demo.silver_vault)
+# Format: data-vault skill references/registry-and-mapping-format.md (provisional until EDM templates are available).
+# Format extensions (provisional): sources[].bkcc when one hub holds several key spaces; expected_rows (excl. 2 ghost rows) for the RDV tests.
+# bk_treatment default = upper(trim(regexp_replace(cast(x AS STRING), '\\s+', ' '))), identical in every stage feeding a hub.
+# Hash key = md5(concat_ws('||', DV_TENANT_CODE, DV_BKCC, <business keys>)). Every hub gets ghost rows 0...0 / f...f (DV_RECORD_SOURCE = 'SYSTEM') for FK sentinels only.
+hubs:
+  - name: hub_party_source
+    description: A party identifier as held by one source key space (GW account, BC billing account, GW producer, Z Horizon customer, FIRST client, SAP business partner). Resolution into one party happens only in the Business Vault (sal_party).
+    business_keys: [source_key]
+    bkcc: per_source            # see sources[].bkcc; DV_BKCC values equal silver.party_xref.source_system
+    bk_treatment: default
+    hash_key: DV_HASHKEY__HUB_PARTY_SOURCE
+    hash_input: [DV_TENANT_CODE, DV_BKCC, source_key]
+    sources:
+      - table: zurich_demo.bronze.gw_policy
+        columns: [AccountNumber]
+        bkcc: GW_ACCOUNT
+      - table: zurich_demo.bronze.gw_claim
+        columns: [InsuredAccountNumber]
+        bkcc: GW_ACCOUNT
+      - table: zurich_demo.bronze.zh_customer
+        columns: [GW_ACCOUNT_NO]
+        bkcc: GW_ACCOUNT
+      - table: zurich_demo.bronze.gw_billing
+        columns: [BillingAccountNumber]
+        bkcc: BC_BILLING_ACCOUNT
+      - table: zurich_demo.bronze.gw_policy
+        columns: [ProducerCode]
+        bkcc: GW_PRODUCER
+      - table: zurich_demo.bronze.gw_billing
+        columns: [ProducerCode]
+        bkcc: GW_PRODUCER
+      - table: zurich_demo.bronze.zh_customer
+        columns: [GW_PRODUCER_CODE]
+        bkcc: GW_PRODUCER
+      - table: zurich_demo.bronze.zh_customer
+        columns: [ZH_CUST_ID]
+        bkcc: ZH
+      - table: zurich_demo.bronze.zh_customer
+        columns: [PARENT_ZH_ID]
+        bkcc: ZH
+      - table: zurich_demo.bronze.zh_customer
+        columns: [EMPLOYER_ZH_ID]
+        bkcc: ZH
+      - table: zurich_demo.bronze.zh_customer
+        columns: [FIRST_CLIENT_ID]
+        bkcc: FIRST
+      - table: zurich_demo.bronze.zh_customer
+        columns: [SAP_BP_ID]
+        bkcc: SAP
+    expected_rows:
+      GW_ACCOUNT: 395
+      BC_BILLING_ACCOUNT: 266
+      GW_PRODUCER: 56           # 54 PolicyCenter + 0 BillingCenter-only + 2 Z Horizon-only (PRD-5563, PRD-1943); party_xref has 53 (lacks PRD-0001, PRD-5563, PRD-1943)
+      ZH: 1000                  # PARENT_ZH_ID and EMPLOYER_ZH_ID add no keys
+      FIRST: 259
+      SAP: 355
+      total: 2331
+    reference_data: false
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: hub_policy
+    description: A Guidewire policy (all terms), identified by policy number.
+    business_keys: [policy_number]
+    bkcc: GW
+    bk_treatment: default
+    hash_key: DV_HASHKEY__HUB_POLICY
+    hash_input: [DV_TENANT_CODE, DV_BKCC, policy_number]
+    sources:
+      - table: zurich_demo.bronze.gw_policy
+        columns: [PolicyNumber]
+      - table: zurich_demo.bronze.gw_billing
+        columns: [PolicyNumber]
+      - table: zurich_demo.bronze.gw_claim
+        columns: [PolicyNumber]
+    expected_rows: 669          # billing and claim add no keys
+    reference_data: false
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: hub_policy_period
+    description: One term of a Guidewire policy (PolicyCenter policy period), identified by PolicyPeriodID, including prior periods referenced by renewals.
+    business_keys: [policy_period_id]
+    bkcc: GW
+    bk_treatment: default
+    hash_key: DV_HASHKEY__HUB_POLICY_PERIOD
+    hash_input: [DV_TENANT_CODE, DV_BKCC, policy_period_id]
+    sources:
+      - table: zurich_demo.bronze.gw_policy
+        columns: [PolicyPeriodID]
+      - table: zurich_demo.bronze.gw_policy
+        columns: [BasedOnPolicyPeriodID]   # user decision 2026-11-27: 380 prior periods are not in gw_policy; fed so lnk_policy_renewal keeps integrity
+    expected_rows: 1380         # 1,000 PolicyPeriodID + 380 prior-only periods (reference said 1,000)
+    reference_data: false
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: hub_claim
+    description: A Guidewire ClaimCenter claim, identified by claim number.
+    business_keys: [claim_number]
+    bkcc: GW
+    bk_treatment: default
+    hash_key: DV_HASHKEY__HUB_CLAIM
+    hash_input: [DV_TENANT_CODE, DV_BKCC, claim_number]
+    sources:
+      - table: zurich_demo.bronze.gw_claim
+        columns: [ClaimNumber]
+    expected_rows: 1000
+    reference_data: false
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
+  - name: hub_invoice
+    description: A Guidewire BillingCenter invoice (one instalment), identified by InvoiceID.
+    business_keys: [invoice_id]
+    bkcc: GW
+    bk_treatment: default
+    hash_key: DV_HASHKEY__HUB_INVOICE
+    hash_input: [DV_TENANT_CODE, DV_BKCC, invoice_id]
+    sources:
+      - table: zurich_demo.bronze.gw_billing
+        columns: [InvoiceID]
+    expected_rows: 1000
+    reference_data: false
+    status: approved
+    approved_by: user (Genie Code conversation)
+    approved_at: 2026-11-27
