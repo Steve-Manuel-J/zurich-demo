@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # DBTITLE 1,Run the whole Zurich Party demo build
 # MAGIC %md
 # MAGIC # Zurich Party Demo: Run All
@@ -11,10 +15,15 @@
 # MAGIC | 2 | Bronze | `01_Bronze_Ingestion` | `bronze.gw_policy`, `gw_billing`, `gw_claim`, `zh_customer` |
 # MAGIC | 3 | Silver | `01_Party_Matching` | `silver.party_xref`, `silver.ba_review_queue` |
 # MAGIC | 4 | Silver | `02_Organisation_Contact` | `silver.organisation`, `silver.contact` |
-# MAGIC | 5 | Gold | `01_Quarantine_Claim_No_Term` | `quarantine.claim_no_term` |
-# MAGIC | 6 | Gold | `02_Fact_Policy_Period` | `gold.fact_policy_period` |
-# MAGIC | 7 | Gold | `03_Dim_Party` | `gold.dim_party` |
-# MAGIC | 8 | Validation | `01_Post_Load_Checks` | `quarantine.post_load_checks` (fails the run if any check fails) |
+# MAGIC | 5 | Vault | `vault_simple/01_Vault_Create` | `silver_vault` schema, tables and views (if not there) |
+# MAGIC | 6 | Vault | `vault_simple/02_Vault_Load` | `silver_vault` hubs, links, satellites (insert-only) |
+# MAGIC | 7 | Vault | `vault_simple/03_Vault_Tests` | Nothing (fails the run if any of the 8 vault tests fails) |
+# MAGIC | 8 | Gold | `01_Quarantine_Claim_No_Term` | `quarantine.claim_no_term` |
+# MAGIC | 9 | Gold | `02_Fact_Policy_Period` | `gold.fact_policy_period` |
+# MAGIC | 10 | Gold | `03_Dim_Party` | `gold.dim_party` |
+# MAGIC | 11 | Validation | `01_Post_Load_Checks` | `quarantine.post_load_checks` (fails the run if any check fails) |
+# MAGIC
+# MAGIC The Vault steps (simple Data Vault, Level 1) read Bronze only; they do not change Silver or Gold.
 # MAGIC
 # MAGIC This is the notebook to schedule as a Lakeflow Job.
 
@@ -35,6 +44,9 @@ STEPS = [
     ("Bronze",     "../01_Bronze/01_Bronze_Ingestion"),
     ("Silver",     "../02_Silver/01_Party_Matching"),
     ("Silver",     "../02_Silver/02_Organisation_Contact"),
+    ("Vault",      "../02_Silver/vault_simple/01_Vault_Create"),
+    ("Vault",      "../02_Silver/vault_simple/02_Vault_Load"),
+    ("Vault",      "../02_Silver/vault_simple/03_Vault_Tests"),
     ("Gold",       "../03_Gold/01_Quarantine_Claim_No_Term"),
     ("Gold",       "../03_Gold/02_Fact_Policy_Period"),
     ("Gold",       "../03_Gold/03_Dim_Party"),

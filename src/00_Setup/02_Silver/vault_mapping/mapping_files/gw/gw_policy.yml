@@ -1,0 +1,110 @@
+# Mapping file: zurich_demo.bronze.gw_policy -> zurich_demo.silver_vault (Zurich Party demo)
+# Format: data-vault skill references/registry-and-mapping-format.md (provisional). Extensions: parent_key, dedupe_in_stage, tracked_keys, filter, decisions, v0_table/v1_view.
+# Hub and link names match hub_registry.yml and link_registry.yml (approved 2026-11-27); build only what is listed here.
+source:
+  table: zurich_demo.bronze.gw_policy
+  source_system: GW.PolicyCenter
+  feed_type: snapshot
+  feed_type_evidence: single batch (1,000 records, 1.00 records per key); assumed full Excel extract
+  batch_identifier: _source_file
+  unique_key: [PolicyPeriodID]
+  profiling_report: vault_mapping/profile_reports/bronze/gw_policy.md
+technical:
+  tenant_code: ZUK
+  record_source: _source_file
+  load_timestamp: _ingested_at
+  applied_date: to_date(regexp_extract(_source_file, '/(\\d{4}-\\d{2}-\\d{2})/', 1))
+  source_update_ts: UpdateTime
+  subsequence: row_number() over (partition by <parent hash key>, _source_file order by UpdateTime, <hashdiff>) - total order, ties checked live
+  target_schema: zurich_demo.silver_vault
+hubs:
+- name: hub_party_source
+  columns: [AccountNumber]
+  bkcc: GW_ACCOUNT
+- name: hub_party_source
+  columns: [ProducerCode]
+  bkcc: GW_PRODUCER
+- name: hub_policy
+  columns: [PolicyNumber]
+  bkcc: GW
+- name: hub_policy_period
+  columns: [PolicyPeriodID]
+  bkcc: GW
+- name: hub_policy_period
+  columns: [BasedOnPolicyPeriodID]
+  bkcc: GW
+links:
+- name: lnk_policy_period
+  columns: [PolicyPeriodID, PolicyNumber, AccountNumber, ProducerCode]
+satellites:
+- name: sat_gw_policy_period
+  type: standard
+  parent: hub_policy_period
+  parent_key: {column: PolicyPeriodID, bkcc: GW}
+  hashdiff: DV_HASHDIFF__SAT_GW_POLICY_PERIOD
+  payload: [TermNumber, JobType, PeriodStatus, ProductCode, LineOfBusiness, PeriodStart, PeriodEnd, CancellationDate, TotalPremium, TotalSumInsured, CommissionPct, Currency, CustomerSegment, PrimaryNamedInsured,
+    UnderwriterName, UWOffice, UWTeam, CreateTime]
+  pii: false
+  v0_table: sat_gw_policy_period_v0
+  v1_view: sat_gw_policy_period_v1
+- name: sat_gw_account
+  type: standard
+  parent: hub_party_source
+  parent_key: {column: AccountNumber, bkcc: GW_ACCOUNT}
+  hashdiff: DV_HASHDIFF__SAT_GW_ACCOUNT
+  payload: [AccountName, AccountPostcode, AccountCountry, AccountCompanyRegNo, SICCode]
+  pii: false
+  dedupe_in_stage: one row per parent key, batch and hashdiff (payload repeats once per policy/invoice row)
+  v0_table: sat_gw_account_v0
+  v1_view: sat_gw_account_v1
+- name: sat_gw_producer
+  type: standard
+  parent: hub_party_source
+  parent_key: {column: ProducerCode, bkcc: GW_PRODUCER}
+  hashdiff: DV_HASHDIFF__SAT_GW_PRODUCER
+  payload: [ProducerName]
+  pii: false
+  dedupe_in_stage: one row per parent key, batch and hashdiff (payload repeats once per policy/invoice row)
+  v0_table: sat_gw_producer_v0
+  v1_view: sat_gw_producer_v1
+- name: esat_lnk_policy_period
+  type: effectivity
+  parent: lnk_policy_period
+  driving_key: [DV_HASHKEY__HUB_POLICY_PERIOD]
+  v0_table: esat_lnk_policy_period_v0
+  v1_view: esat_lnk_policy_period_v1
+- name: rts_gw_policy_hub_party_source
+  type: record_tracking
+  parent: hub_party_source
+  tracked_keys:
+  - {column: AccountNumber, bkcc: GW_ACCOUNT}
+  - {column: ProducerCode, bkcc: GW_PRODUCER}
+  v0_table: rts_gw_policy_hub_party_source_v0
+- name: rts_gw_policy_hub_policy
+  type: record_tracking
+  parent: hub_policy
+  tracked_keys:
+  - {column: PolicyNumber, bkcc: GW}
+  v0_table: rts_gw_policy_hub_policy_v0
+- name: rts_gw_policy_hub_policy_period
+  type: record_tracking
+  parent: hub_policy_period
+  tracked_keys:
+  - {column: PolicyPeriodID, bkcc: GW}
+  - {column: BasedOnPolicyPeriodID, bkcc: GW}
+  v0_table: rts_gw_policy_hub_policy_period_v0
+unmapped_columns: []
+excluded_columns:
+  _ingested_at: DV_LOAD_TIMESTAMP
+  _source_file: DV_RECORD_SOURCE; DV_APPLIED_DATE from the date folder; batch identifier
+  UpdateTime: source update timestamp (orders DV_SUBSEQUENCE; not hashed)
+decisions:
+  tenant_code: ZUK; provisional naming patterns as in the data-vault skill (open point 5, user confirmed 2026-11-27)
+  target_schema: zurich_demo.silver_vault, side by side with current Silver (open point 4, user confirmed 2026-11-27)
+  term_number: gw_billing.TermNumber is in the sat_gw_invoice payload; lnk_invoice is out of scope (open point 3, user confirmed 2026-11-27)
+  producer_codes: hub_party_source keeps all 56 GW_PRODUCER codes (54 PolicyCenter + PRD-5563, PRD-1943 from Z Horizon); reconciled to the 53 in silver.party_xref (which also lacks PRD-0001) in the Business
+    Vault (open point 1, user confirmed 2026-11-27)
+  driving_keys: first FK of each link (open point 6, user confirmed 2026-11-27)
+  record_tracking: one rts_<table>_<hub> per Bronze table and hub it feeds (user approved 2026-11-27)
+  out_of_scope_links: lnk_policy_renewal, lnk_invoice, lnk_claim kept out of scope, impact accepted (user decision 2026-11-27)
+status: proposed
