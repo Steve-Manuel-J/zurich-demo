@@ -6,7 +6,7 @@ include:
 
 variables:
   catalog:
-    description: Catalog for every step
+    description: DAB bundle for Zurich resources
     default: zurich_demo
 
 targets:
