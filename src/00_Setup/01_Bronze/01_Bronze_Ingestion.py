@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # DBTITLE 1,Bronze Ingestion
 # MAGIC %md
 # MAGIC # Bronze Ingestion: Guidewire and Z Horizon
@@ -86,6 +90,7 @@ def ingest(table, source_system, sheet_range):
 # COMMAND ----------
 
 # DBTITLE 1,Run ingestion for all source tables
+# Ingest all source tables
 results = [ingest(t, sys, rng) for t, (sys, rng) in SOURCE_TABLES.items()]
 display(spark.createDataFrame(results, "table string, source_system string, status string, rows_loaded long"))
 
